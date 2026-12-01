@@ -17,6 +17,7 @@ import { createSubStore, subKey } from './store/subStore.js';
 import { createProactiveStore, PROACTIVE_WINDOW_CAP } from './store/proactiveStore.js';
 import { createKvStore } from './store/kvStore.js';
 import { runGeneration } from './ai/aiCaller.js';
+import { applyThreadsPostBridge} from './ai/threadsPostBridge.js';
 import { dispatchPush } from './push/pushSender.js';
 import { getVapidPublicKey } from './push/webPush.js';
 import { makeMessageId, nowMs, extractPushBodies } from './util/ids.js';
@@ -177,18 +178,22 @@ export function createApp() {
             const id = makeMessageId(requestId);
             let item;
             try {
-                const { content, reasoning } = await runGeneration(settings, messages, maxTokens);
-                item = {
-                    id, requestId,
-                    charId: meta?.charId ?? null, roundId: meta?.roundId ?? null, userId: meta?.userId ?? null,
-                    content, reasoning: reasoning || null, error: null, createdAt: nowMs(),
-                };
-            } catch (e) {
-                item = {
-                    id, requestId,
-                    charId: meta?.charId ?? null, roundId: meta?.roundId ?? null, userId: meta?.userId ?? null,
-                    content: null, error: String(e?.message || e), createdAt: nowMs(),
-                };
+                const { content, reasoning} = await runGeneration(settings, messages, maxTokens);
+// Threads 发帖桥：回复里有标记就调机器人原样发到 Threads。
+// 桥接失败也绝不破坏回复：applyThreadsPostBridge 内部失败时返回原文，
+// 这里再包一层 try/catch，万一钩子本身抛错也直接用原文继续走。
+let finalContent = content;
+try {
+const bridged = await applyThreadsPostBridge(c.env, content);
+finalContent = bridged.content;
+} catch (e) {
+console.warn('[threads-bridge] bridge threw, keeping original reply:', e?.message);
+}
+item = {
+id, requestId,
+charId: meta?.charId?? null, roundId: meta?.roundId?? null, userId: meta?.userId?? null,
+content: finalContent, reasoning: reasoning || null, error: null, createdAt: nowMs(),
+};
             }
             await outbox.put(inboxId, item);
 
