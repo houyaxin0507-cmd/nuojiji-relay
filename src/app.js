@@ -194,8 +194,13 @@ id, requestId,
 charId: meta?.charId?? null, roundId: meta?.roundId?? null, userId: meta?.userId?? null,
 content: finalContent, reasoning: reasoning || null, error: null, createdAt: nowMs(),
 };
+                        } catch (e) {
+                item = {
+                    id, requestId,
+                    charId: meta?.charId ?? null, roundId: meta?.roundId ?? null, userId: meta?.userId ?? null,
+                    content: null, error: String(e?.message || e), createdAt: nowMs(),
+                };
             }
-            await outbox.put(inboxId, item);
 
             // 发推送（best-effort，丢了靠手机轮询补）。逐条发：把生成内容拆成各条可见消息，每条发一个带内容的通知，
             // 模拟真人逐条发消息的体验。拆分是通用 JSON-Lines 文本提取（取 {"t":"text","c":"..."} 的可见文本），
